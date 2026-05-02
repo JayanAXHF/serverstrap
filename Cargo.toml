@@ -1,0 +1,44 @@
+[package]
+name = "serverstrap"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata]
+
+[package.metadata.battery-pack]
+
+[package.metadata.battery-pack.logging-battery-pack]
+features = ["default"]
+managed-deps = ["tracing", "tracing-subscriber"]
+
+[package.metadata.battery-pack.cli-battery-pack]
+features = ["search"]
+managed-deps = ["anstream", "anstyle", "anyhow", "clap", "colorchoice-clap", "human-panic", "ignore", "regex", "supports-hyperlinks"]
+
+[dependencies]
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anstream = "1.0.0"
+anstyle = "1.0.14"
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+colorchoice-clap = "1.0.8"
+human-panic = "2.0.8"
+ignore = "0.4"
+supports-hyperlinks = "3.2.0"
+inquire = "0.9.4"
+regex = "1"
+lazy-regex = "3.6.0"
+macros = { version = "0.0.0", path = "macros" }
+derive_more = { version = "2.1.1", features = ["display"] }
+reqwest = { version = "0.13.3", features = ["blocking"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+const_format = "0.2.36"
+url = "2.5.8"
+
+[workspace]
+members = [
+    "",
+    "macros",
+]
