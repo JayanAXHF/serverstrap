@@ -20,7 +20,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anstream = "1.0.0"
 anstyle = "1.0.14"
-anyhow = "1"
+anyhow = { version = "1", features = ["backtrace"] }
 clap = { version = "4", features = ["derive"] }
 colorchoice-clap = "1.0.8"
 human-panic = "2.0.8"
@@ -42,3 +42,6 @@ members = [
     "",
     "macros",
 ]
+
+[dev-dependencies]
+tempfile = "3.27.0"

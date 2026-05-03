@@ -101,7 +101,7 @@ fn inquire_fabric_details() -> Result<(GameVersion, Loader, Installer)> {
     let version = Select::new("Choose Game Version", game_versions).prompt()?;
     let installer = Select::new("Choose Fabric Installer Version", installers).prompt()?;
 
-    return Ok((version, loader, installer));
+    Ok((version, loader, installer))
 }
 
 fn filename_from_cd(cd: &str) -> Option<String> {
@@ -119,7 +119,7 @@ fn filename_from_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
     parsed
         .path_segments()?
-        .last()
+        .next_back()
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty())
 }
@@ -140,5 +140,5 @@ fn download_server_jar(parent: &Path, url: &str) -> Result<PathBuf> {
 }
 
 fn client<'a>() -> &'a Client {
-    CLIENT.get_or_init(|| Client::new())
+    CLIENT.get_or_init(Client::new)
 }
