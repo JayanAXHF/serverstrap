@@ -1,6 +1,6 @@
 use std::{
     env::set_current_dir,
-    fs::OpenOptions,
+    fs::{self, OpenOptions},
     process::{Command, Stdio},
 };
 
@@ -37,6 +37,7 @@ pub fn entrypoint() -> Result<()> {
     let cli = cli::Cli::parse();
 
     let server_path = prompt_if_none(cli.server_path, "Enter server path (default .)", Some("."))?;
+    fs::create_dir_all(&server_path)?;
 
     set_current_dir(&server_path)?;
 
