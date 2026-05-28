@@ -9,7 +9,6 @@ use derive_more::Display;
 use inquire::Select;
 use reqwest::{blocking::Client, header::CONTENT_DISPOSITION};
 use serde::{Deserialize, Serialize};
-use url::Url;
 
 const BASE_URL: &str = "https://meta.fabricmc.net/v2/versions/";
 static CLIENT: OnceLock<Client> = OnceLock::new();
@@ -115,15 +114,6 @@ fn filename_from_cd(cd: &str) -> Option<String> {
     None
 }
 
-fn filename_from_url(url: &str) -> Option<String> {
-    let parsed = Url::parse(url).ok()?;
-    parsed
-        .path_segments()?
-        .next_back()
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-}
-
 fn download_server_jar(parent: &Path, url: &str) -> Result<PathBuf> {
     let res = client().get(url).send()?;
     let filename = res
@@ -131,7 +121,6 @@ fn download_server_jar(parent: &Path, url: &str) -> Result<PathBuf> {
         .get(CONTENT_DISPOSITION)
         .and_then(|v| v.to_str().ok())
         .and_then(filename_from_cd)
-        .or_else(|| filename_from_url(url))
         .unwrap_or_else(|| "server.jar".to_string());
     let bytes = res.bytes()?;
     let jarpath = parent.join(filename);

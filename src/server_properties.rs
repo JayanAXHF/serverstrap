@@ -36,11 +36,7 @@ pub fn find_replace_kv_pair(key: &str, value: &str, file: &mut File) -> Result<(
     let replaced = regex.replace(&buf, format!(r"{}={value}", key));
 
     if let Cow::Borrowed(_) = replaced {
-        let matches = regex.is_match(&buf);
-        if !matches {
-            warn!(regex = ?regex.to_string(), "No match found for");
-        }
-        warn!(?key, "key not found");
+        warn!(?key, "Key not found in file; no replacement made.");
         return Ok(());
     }
 

@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 const SCRIPT: &str = include_str!("../etc/start.sh");
 
@@ -28,10 +28,42 @@ impl<'a> ScriptConfig<'a> {
 
 pub fn build_start_script(parent: &Path, java_cmd: &str, jarpath: &Path) -> Result<()> {
     let script_path = parent.join("start.sh");
+    let jar_filename = jarpath
+        .file_name()
+        .context("jar path must have a filename")?
+        .to_string_lossy();
+    let cfg = ScriptConfig::new(java_cmd, Path::new(jar_filename.as_ref()));
+
     let mut file = File::create(&script_path)?;
+    file.write_all(cfg.build().as_bytes())?;
+    drop(file);
+
     let mut perms = fs::metadata(&script_path)?.permissions();
     perms.set_mode(0o755);
-    let cfg = ScriptConfig::new(java_cmd, jarpath);
-    file.write_all(cfg.build().as_bytes())?;
+    fs::set_permissions(&script_path, perms)?;
+
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn build_start_script_is_executable_and_uses_relative_jar_filename() {
+        let dir = tempfile::tempdir().unwrap();
+        let jarpath = dir.path().join("server.jar");
+
+        build_start_script(dir.path(), "java", &jarpath).unwrap();
+
+        let script_path = dir.path().join("start.sh");
+        let script = fs::read_to_string(&script_path).unwrap();
+        let mode = fs::metadata(&script_path).unwrap().permissions().mode() & 0o777;
+
+        assert_eq!(mode, 0o755);
+        assert!(script.contains("-jar server.jar nogui"));
+        assert!(!script.contains(&jarpath.display().to_string()));
+    }
 }

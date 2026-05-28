@@ -1,5 +1,4 @@
 use std::{
-    env::set_current_dir,
     fs::{self, OpenOptions},
     process::{Command, Stdio},
 };
@@ -38,12 +37,11 @@ pub fn entrypoint() -> Result<()> {
 
     let server_path = prompt_if_none(cli.server_path, "Enter server path (default .)", Some("."))?;
     fs::create_dir_all(&server_path)?;
-
-    set_current_dir(&server_path)?;
+    let server_path = fs::canonicalize(&server_path)?;
 
     let jar_file = fabric::initialize_server_jar(&server_path)?;
     let mut cmd = Command::new("java");
-    let mut cmd = cmd.arg("-jar").arg(&jar_file);
+    let mut cmd = cmd.current_dir(&server_path).arg("-jar").arg(&jar_file);
     if !cli.verbose {
         cmd = cmd.stdout(Stdio::null());
         cmd = cmd.stderr(Stdio::null());
