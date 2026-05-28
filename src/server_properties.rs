@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use inquire::Text;
 use macros::UniformIter;
 use regex::Regex;
@@ -8,8 +8,9 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::Path,
 };
-use tracing::{info, warn};
+use tracing::{info, instrument, warn};
 
+#[instrument(fields(path = %p.display()))]
 pub fn bootstrap_server_properties(p: &Path) -> Result<()> {
     let mut handler = PropertiesHandler::new(p)?;
     let properties = inquire_values()?;
@@ -28,10 +29,13 @@ struct EditableProperties {
     only_online_players: bool,
 }
 
+#[instrument(skip(file), fields(key = %key))]
 pub fn find_replace_kv_pair(key: &str, value: &str, file: &mut File) -> Result<()> {
     let mut buf = String::new();
-    file.seek(SeekFrom::Start(0))?;
-    file.read_to_string(&mut buf)?;
+    file.seek(SeekFrom::Start(0))
+        .context("failed to seek to start of file (read pass)")?;
+    file.read_to_string(&mut buf)
+        .context("failed to read file contents")?;
     let regex = Regex::new(&format!(r"(?m)^{}=.*$", key)).unwrap();
     let replaced = regex.replace(&buf, format!(r"{}={value}", key));
 
@@ -40,9 +44,12 @@ pub fn find_replace_kv_pair(key: &str, value: &str, file: &mut File) -> Result<(
         return Ok(());
     }
 
-    file.seek(SeekFrom::Start(0))?;
-    file.write_all(replaced.as_bytes())?;
-    file.set_len(replaced.len() as u64)?;
+    file.seek(SeekFrom::Start(0))
+        .context("failed to seek to start of file (write pass)")?;
+    file.write_all(replaced.as_bytes())
+        .context("failed to write replaced content back to file")?;
+    file.set_len(replaced.len() as u64)
+        .context("failed to truncate file after write")?;
 
     Ok(())
 }
@@ -53,11 +60,22 @@ struct PropertiesHandler {
 }
 
 impl PropertiesHandler {
+    #[instrument(fields(path = %p.display()))]
     pub fn new(p: &Path) -> Result<Self> {
-        let f = OpenOptions::new().read(true).write(true).open(p)?;
+        let f = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(p)
+            .with_context(|| {
+                format!(
+                    "failed to open server.properties at '{}' for read+write - was the server jar run first?",
+                    p.display()
+                )
+            })?;
         Ok(PropertiesHandler { handle: f })
     }
 
+    #[instrument(skip(self), fields(key = %key))]
     pub fn change_property(&mut self, key: &str, value: &str) -> Result<()> {
         find_replace_kv_pair(key, value, &mut self.handle)
     }

@@ -3,10 +3,10 @@ use std::{
     process::{Command, Stdio},
 };
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use clap::Parser;
 use inquire::Text;
-use tracing::{info, level_filters::LevelFilter};
+use tracing::{info, instrument, level_filters::LevelFilter};
 use tracing_subscriber::{
     EnvFilter, Layer,
     fmt::{self},
@@ -29,15 +29,32 @@ pub fn entrypoint() -> Result<()> {
                 .with_ansi(true)
                 .with_target(true)
                 .with_line_number(true)
-                .with_filter(EnvFilter::new(LevelFilter::INFO.to_string())),
+                .with_filter(EnvFilter::from_default_env().add_directive(LevelFilter::INFO.into())),
         )
         .try_init()?;
 
+    run().inspect_err(|e| {
+        tracing::error!(error = ?e, "serverstrap failed");
+    })
+}
+
+#[instrument]
+fn run() -> Result<()> {
     let cli = cli::Cli::parse();
 
     let server_path = prompt_if_none(cli.server_path, "Enter server path (default .)", Some("."))?;
-    fs::create_dir_all(&server_path)?;
-    let server_path = fs::canonicalize(&server_path)?;
+    fs::create_dir_all(&server_path).with_context(|| {
+        format!(
+            "failed to create server directory '{}'",
+            server_path.display()
+        )
+    })?;
+    let server_path = fs::canonicalize(&server_path).with_context(|| {
+        format!(
+            "failed to canonicalize server directory '{}'",
+            server_path.display()
+        )
+    })?;
 
     let jar_file = fabric::initialize_server_jar(&server_path)?;
     let mut cmd = Command::new("java");
@@ -47,22 +64,41 @@ pub fn entrypoint() -> Result<()> {
         cmd = cmd.stderr(Stdio::null());
         info!("Downloading minecraft server. This may take a few minutes.")
     }
-    cmd.spawn()?.wait()?;
+    cmd.spawn()
+        .context("failed to spawn java process")?
+        .wait()
+        .context("java process wait failed")?;
     let eula_path = &server_path.join("eula.txt");
-    let mut eula_file = OpenOptions::new().read(true).write(true).open(eula_path)?;
+    let mut eula_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(eula_path)
+        .with_context(|| {
+            format!(
+                "failed to open eula.txt at '{}' - did the server jar run successfully?",
+                eula_path.display()
+            )
+        })?;
 
     info!("Note that you hereby agree to Minecraft's EULA");
-    find_replace_kv_pair("eula", "true", &mut eula_file)?;
+    find_replace_kv_pair("eula", "true", &mut eula_file)
+        .context("failed to set eula=true in eula.txt")?;
 
     let properties_path = server_path.join("server.properties");
-    server_properties::bootstrap_server_properties(&properties_path)?;
+    server_properties::bootstrap_server_properties(&properties_path).with_context(|| {
+        format!(
+            "failed to bootstrap server.properties at '{}'",
+            properties_path.display()
+        )
+    })?;
 
     let java_cmd = prompt_if_none(
         cli.java_cmd,
         "Enter java cmd (defaults to `java`)",
         Some("java"),
     )?;
-    script::build_start_script(&server_path, &java_cmd, &jar_file)?;
+    script::build_start_script(&server_path, &java_cmd, &jar_file)
+        .with_context(|| format!("failed to write start.sh in '{}'", server_path.display()))?;
     info!(
         "NOTE: you need to run the `start.sh` script with root, because some of the the java args need root to function properly."
     );

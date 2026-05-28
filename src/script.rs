@@ -6,6 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use tracing::instrument;
 
 const SCRIPT: &str = include_str!("../etc/start.sh");
 
@@ -26,6 +27,7 @@ impl<'a> ScriptConfig<'a> {
     }
 }
 
+#[instrument(fields(parent = %parent.display(), jarpath = %jarpath.display()))]
 pub fn build_start_script(parent: &Path, java_cmd: &str, jarpath: &Path) -> Result<()> {
     let script_path = parent.join("start.sh");
     let jar_filename = jarpath
@@ -34,13 +36,22 @@ pub fn build_start_script(parent: &Path, java_cmd: &str, jarpath: &Path) -> Resu
         .to_string_lossy();
     let cfg = ScriptConfig::new(java_cmd, Path::new(jar_filename.as_ref()));
 
-    let mut file = File::create(&script_path)?;
-    file.write_all(cfg.build().as_bytes())?;
+    let mut file = File::create(&script_path)
+        .with_context(|| format!("failed to create start.sh at '{}'", script_path.display()))?;
+    file.write_all(cfg.build().as_bytes())
+        .with_context(|| format!("failed to write content to '{}'", script_path.display()))?;
     drop(file);
 
-    let mut perms = fs::metadata(&script_path)?.permissions();
+    let mut perms = fs::metadata(&script_path)
+        .with_context(|| format!("failed to read metadata for '{}'", script_path.display()))?
+        .permissions();
     perms.set_mode(0o755);
-    fs::set_permissions(&script_path, perms)?;
+    fs::set_permissions(&script_path, perms).with_context(|| {
+        format!(
+            "failed to set executable permissions on '{}'",
+            script_path.display()
+        )
+    })?;
 
     Ok(())
 }

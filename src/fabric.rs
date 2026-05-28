@@ -3,16 +3,18 @@ use std::{
     sync::OnceLock,
 };
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use const_format::concatcp;
 use derive_more::Display;
 use inquire::Select;
 use reqwest::{blocking::Client, header::CONTENT_DISPOSITION};
 use serde::{Deserialize, Serialize};
+use tracing::instrument;
 
 const BASE_URL: &str = "https://meta.fabricmc.net/v2/versions/";
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
+#[instrument(fields(parent = %parent.display()))]
 pub fn initialize_server_jar(parent: &Path) -> Result<PathBuf> {
     let (version, loader, installer) = inquire_fabric_details()?;
     let url = build_jar_url(version, loader, installer);
@@ -45,46 +47,61 @@ struct Installer {
     stable: bool,
 }
 
+#[instrument]
 fn get_installer_data() -> Result<Vec<Installer>> {
     let url = concatcp!(BASE_URL, "installer");
-    let req = client().get(url).send()?.text()?;
+    let req = client()
+        .get(url)
+        .send()
+        .with_context(|| format!("HTTP GET failed for '{url}'"))?
+        .text()
+        .context("failed to read HTTP response body")?;
 
     let data: Vec<Installer> = serde_json::from_str(&req)?;
     Ok(data)
 }
 
+#[instrument]
 fn get_loader_data() -> Result<Vec<Loader>> {
     let url = concatcp!(BASE_URL, "loader");
-    let req = client().get(url).send()?.text()?;
+    let req = client()
+        .get(url)
+        .send()
+        .with_context(|| format!("HTTP GET failed for '{url}'"))?
+        .text()
+        .context("failed to read HTTP response body")?;
 
     let data: Vec<Loader> = serde_json::from_str(&req)?;
     Ok(data)
 }
 
+#[instrument]
 fn get_version_data() -> Result<Vec<GameVersion>> {
     let url = concatcp!(BASE_URL, "game");
-    let req = client().get(url).send()?.text()?;
+    let req = client()
+        .get(url)
+        .send()
+        .with_context(|| format!("HTTP GET failed for '{url}'"))?
+        .text()
+        .context("failed to read HTTP response body")?;
 
     let data: Vec<GameVersion> = serde_json::from_str(&req)?;
     Ok(data)
 }
 
-fn build_jar_url(
-    GameVersion { version, stable: _ }: GameVersion,
-    Loader {
-        separator: _,
-        build: _,
-        maven: _,
-        version: loader,
-        stable: _,
-    }: Loader,
-    Installer {
-        url: _,
-        maven: _,
-        version: installer,
-        stable: _,
-    }: Installer,
-) -> String {
+#[instrument(
+    skip(version, loader, installer),
+    fields(
+        game_version = %version.version,
+        loader_version = %loader.version,
+        installer_version = %installer.version,
+    )
+)]
+fn build_jar_url(version: GameVersion, loader: Loader, installer: Installer) -> String {
+    let version = version.version;
+    let loader = loader.version;
+    let installer = installer.version;
+
     format!(
         "{BASE_URL}loader/{}/{}/{}/server/jar",
         version, loader, installer
@@ -114,17 +131,24 @@ fn filename_from_cd(cd: &str) -> Option<String> {
     None
 }
 
+#[instrument(fields(parent = %parent.display(), url = %url))]
 fn download_server_jar(parent: &Path, url: &str) -> Result<PathBuf> {
-    let res = client().get(url).send()?;
+    let res = client()
+        .get(url)
+        .send()
+        .with_context(|| format!("failed to download jar from '{url}'"))?;
     let filename = res
         .headers()
         .get(CONTENT_DISPOSITION)
         .and_then(|v| v.to_str().ok())
         .and_then(filename_from_cd)
         .unwrap_or_else(|| "server.jar".to_string());
-    let bytes = res.bytes()?;
+    let bytes = res
+        .bytes()
+        .context("failed to read jar bytes from HTTP response")?;
     let jarpath = parent.join(filename);
-    std::fs::write(&jarpath, bytes)?;
+    std::fs::write(&jarpath, &bytes)
+        .with_context(|| format!("failed to write jar to '{}'", jarpath.display()))?;
     Ok(jarpath)
 }
 
